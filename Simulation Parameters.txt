@@ -1,0 +1,113 @@
+clc; clear; close all;
+
+%% Simulation Parameters
+t = 0:1:3600;              % time (seconds) -> 1 hour
+dt = 1;
+I = 2;                     % discharge current (A)
+
+%% Battery Parameters
+
+% Lithium-ion
+Li.Voc = 3.7;
+Li.R = 0.05;
+Li.Q = 2.5 * 3600;        % 2.5Ah in Coulombs
+Li.k = 0.0005;            % degradation rate
+Li.mass = 0.05;           % kg
+Li.Cp = 1000;             % J/kgK
+
+% Sodium-ion
+Na.Voc = 3.0;
+Na.R = 0.08;
+Na.Q = 2.0 * 3600;        % 2Ah
+Na.k = 0.0008;
+Na.mass = 0.05;
+Na.Cp = 1000;
+
+%% Initialize Variables
+SOC_Li = ones(size(t));
+SOC_Na = ones(size(t));
+
+V_Li = zeros(size(t));
+V_Na = zeros(size(t));
+
+T_Li = zeros(size(t));
+T_Na = zeros(size(t));
+
+T_Li(1) = 25; % initial temp
+T_Na(1) = 25;
+
+%% Simulation Loop
+for k = 2:length(t)
+    
+    % SOC update
+    SOC_Li(k) = SOC_Li(k-1) - (I*dt)/Li.Q;
+    SOC_Na(k) = SOC_Na(k-1) - (I*dt)/Na.Q;
+    
+    % Clamp SOC
+    SOC_Li(k) = max(SOC_Li(k),0);
+    SOC_Na(k) = max(SOC_Na(k),0);
+    
+    % Voltage (simple model)
+    V_Li(k) = Li.Voc * SOC_Li(k) - I*Li.R;
+    V_Na(k) = Na.Voc * SOC_Na(k) - I*Na.R;
+    
+    % Thermal Model
+    P_Li = I^2 * Li.R;
+    P_Na = I^2 * Na.R;
+    
+    T_Li(k) = T_Li(k-1) + (P_Li / (Li.mass * Li.Cp)) * dt;
+    T_Na(k) = T_Na(k-1) + (P_Na / (Na.mass * Na.Cp)) * dt;
+end
+
+%% Capacity Fade Simulation
+cycles = 1:1000;
+Q_Li = Li.Q * exp(-Li.k * cycles);
+Q_Na = Na.Q * exp(-Na.k * cycles);
+
+%% Efficiency Calculation
+Eout_Li = trapz(t, V_Li * I);
+Ein_Li  = Li.Voc * I * t(end);
+
+Eout_Na = trapz(t, V_Na * I);
+Ein_Na  = Na.Voc * I * t(end);
+
+eff_Li = (Eout_Li / Ein_Li) * 100;
+eff_Na = (Eout_Na / Ein_Na) * 100;
+
+%% PLOTS
+
+% Voltage vs Time
+figure;
+plot(t, V_Li, 'LineWidth',2); hold on;
+plot(t, V_Na, 'LineWidth',2);
+xlabel('Time (s)'); ylabel('Voltage (V)');
+title('Voltage vs Time');
+legend('Lithium-ion','Sodium-ion'); grid on;
+
+% SOC vs Time
+figure;
+plot(t, SOC_Li, 'LineWidth',2); hold on;
+plot(t, SOC_Na, 'LineWidth',2);
+xlabel('Time (s)'); ylabel('SOC');
+title('State of Charge');
+legend('Lithium-ion','Sodium-ion'); grid on;
+
+% Temperature
+figure;
+plot(t, T_Li, 'LineWidth',2); hold on;
+plot(t, T_Na, 'LineWidth',2);
+xlabel('Time (s)'); ylabel('Temperature (°C)');
+title('Thermal Response');
+legend('Lithium-ion','Sodium-ion'); grid on;
+
+% Capacity Fade
+figure;
+plot(cycles, Q_Li / Li.Q * 100, 'LineWidth',2); hold on;
+plot(cycles, Q_Na / Na.Q * 100, 'LineWidth',2);
+xlabel('Cycles'); ylabel('Capacity (%)');
+title('Capacity Fade');
+legend('Lithium-ion','Sodium-ion'); grid on;
+
+%% Display Results
+fprintf('Lithium-ion Efficiency: %.2f %%\n', eff_Li);
+fprintf('Sodium-ion Efficiency: %.2f %%\n', eff_Na);
